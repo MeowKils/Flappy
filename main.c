@@ -35,6 +35,7 @@ int main(void) {
 
     player *bird = malloc(sizeof(player));
     bird->texture = LoadTexture("assets/sprites/bird.png");
+
     bird->source_rec = (Rectangle) {0, 0, bird->texture.width, bird->texture.height};
     bird->destination_rec = (Rectangle) {200,225, bird->texture.width/10.0f, bird->texture.height/10.0f};
     bird->origin = (Vector2) {bird->texture.width/20, bird->texture.height/20};
