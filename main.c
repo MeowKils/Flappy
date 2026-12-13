@@ -3,7 +3,20 @@
 #include "raylib.h"
 #include <math.h>
 
-typedef struct player {
+#define PIPE_SPACING 300
+#define PIPE_SPEED 250
+#define PIPE_WIDTH 100
+
+float safe_asin(float x) {
+    if (x > 1.0f) {
+        x = 1.0f;
+    } else if (x < -1.0f) {
+        x = -1.0f;
+    }
+    return asin(x);
+}
+
+typedef struct Player {
     Texture2D texture;
     Rectangle source_rec;
     Rectangle destination_rec;
@@ -13,58 +26,181 @@ typedef struct player {
     float max_fall_speed;
     float jump_acc;
     float fall_acc;
-}player;
+}Player;
 
-double safe_asin(float x) {
-    if (x > 1.0f) {
-        x = 1.0f;
-    } else if (x < -1.0f) {
-        x = -1.0f;
+typedef struct {
+    float x;
+    float gap_center_y;
+    float gap_size;
+    char scored;
+}Pipes;
+
+typedef enum {
+    ACTIVE,
+    GAME_OVER,
+    PAUSED
+}GameState ;
+
+typedef struct {
+    Player bird;
+    GameState game_state;
+    Pipes *pipes;
+    float curr_pipe_gap_size;
+}GameInstance;
+
+void spawn_pipes(GameInstance *game) {
+    game->pipes = malloc(4*sizeof(*game->pipes));
+    Pipes *pipes = game->pipes;
+
+    for (int i = 0; i < 4; i++) {
+        pipes[i].x = GetScreenWidth() + i * PIPE_SPACING;
+        pipes[i].scored = 0;
+        pipes[i].gap_size = game->curr_pipe_gap_size;
+        pipes[i].gap_center_y = GetRandomValue(pipes[i].gap_size/2 + 20,GetScreenHeight() - pipes[i].gap_size/2 - 20);
     }
-    return asin(x);
 }
 
-void update(float dt, player* player) {
-    if (IsKeyPressed(KEY_SPACE))
-    {
-        player->v_speed = player->jump_acc;
+GameInstance *game_create() {
+    GameInstance *game = malloc(sizeof *game);
+    if (game == NULL) return NULL;
+    game->game_state = ACTIVE;
+
+    Player *bird = &game->bird;
+    bird->texture = LoadTexture("assets/sprites/bird.png");
+    bird->source_rec = (Rectangle) {0, 0, bird->texture.width, bird->texture.height};
+    bird->destination_rec = (Rectangle) {200,225, bird->texture.width/10.0f, bird->texture.height/10.0f};
+    bird->origin = (Vector2) {bird->texture.width/20, bird->texture.height/20};
+    bird->rotation = 0.0f;
+    bird->fall_acc = 1200;
+    bird->max_fall_speed = 500;
+    bird->jump_acc = -400;
+    bird->v_speed = bird->jump_acc;
+
+    game->curr_pipe_gap_size = 200;
+    spawn_pipes(game);
+    return game;
+}
+
+void game_reset(GameInstance *game) {
+    Player *player = &game->bird;
+
+    player->destination_rec = (Rectangle) {200,225, player->texture.width/10.0f, player->texture.height/10.0f};
+    player->v_speed = player->jump_acc;
+
+    game->curr_pipe_gap_size = 200;
+
+    free(game->pipes);
+    spawn_pipes(game);
+    game->game_state = ACTIVE;
+}
+
+void update(float dt, GameInstance *game) {
+    Player *player = &game->bird;
+
+    float player_top = player->destination_rec.y - player->origin.y;
+    float player_bottom = player->destination_rec.y + player->origin.y;
+
+
+
+    if (game->game_state == GAME_OVER) {
+        if (IsKeyPressed(KEY_SPACE))
+        {
+            game_reset(game);
+            return;
+        }
     }
-    player->destination_rec.y += player->v_speed * dt;
 
-    player->rotation = safe_asin(player->v_speed/player->max_fall_speed * 0.8) * RAD2DEG;
+    if (game->game_state == ACTIVE) {
+
+        if (IsKeyPressed(KEY_SPACE))
+        {
+            player->v_speed = player->jump_acc;
+        }
+
+        Rectangle player_hitbox = player->destination_rec;
+        player_hitbox.x -= player->origin.x;
+        player_hitbox.y -= player->origin.y;
+        float pad_x = 15;
+        float pad_y = 5;
+        player_hitbox.x += pad_x;
+        player_hitbox.y += pad_y;
+        player_hitbox.width -= 2 * pad_x;
+        player_hitbox.height -= 2 * pad_y;
 
 
-    if (player->v_speed < player->max_fall_speed) {
+        for (int i = 0; i < 4; i++) {
+            if (game->pipes[i].x > -PIPE_WIDTH) {
+                game->pipes[i].x -= PIPE_SPEED*dt;
+                Rectangle upper_pipe_hitbox = (Rectangle){game->pipes[i].x, 0, PIPE_WIDTH, game->pipes[i].gap_center_y - game->pipes[i].gap_size/2};
+                Rectangle lower_pipe_hitbox = (Rectangle){game->pipes[i].x, game->pipes[i].gap_center_y + game->pipes[i].gap_size/2, PIPE_WIDTH, GetScreenHeight()};
+                if (CheckCollisionRecs(player_hitbox, upper_pipe_hitbox) || CheckCollisionRecs(player_hitbox, lower_pipe_hitbox)) {
+                    game->game_state = GAME_OVER;
+                }
+            } else {
+                game->pipes[i].x += 4 * PIPE_SPACING;
+                game->pipes[i].gap_size = game->curr_pipe_gap_size;
+                game->pipes[i].gap_center_y = GetRandomValue(game->pipes[i].gap_size/2 + 20,GetScreenHeight() - game->pipes[i].gap_size/2 - 20);
+            }
+        }
+
+        if (player_top < 0 || player_bottom > GetScreenHeight()) {
+            game->game_state = GAME_OVER;
+        }
+
+    }
+
+    if (player_top < GetScreenHeight()) {
+        player->destination_rec.y += player->v_speed * dt;
+
+        player->rotation = safe_asin(player->v_speed/player->max_fall_speed * 0.8) * RAD2DEG;
+
         player->v_speed += player->fall_acc * dt;
+        if (player->v_speed > player->max_fall_speed) {
+            player->v_speed = player->max_fall_speed;
+        }
+    }
+}
+
+void game_draw(GameInstance *game) {
+    Player *player = &game->bird;
+    ClearBackground(SKYBLUE);
+
+    for (int i = 0; i < 4; i++) {
+        if (game->pipes[i].x < GetScreenWidth()) {
+            DrawRectangle(game->pipes[i].x, 0, PIPE_WIDTH, game->pipes[i].gap_center_y - game->pipes[i].gap_size/2, GREEN);
+            DrawRectangle(game->pipes[i].x, game->pipes[i].gap_center_y + game->pipes[i].gap_size/2, PIPE_WIDTH, GetScreenHeight(), GREEN);
+        }
     }
 
+    DrawTexturePro(player->texture, player->source_rec, player->destination_rec, player->origin, player->rotation, WHITE);
+
+    if (game->game_state == GAME_OVER) {
+        int text_width = MeasureText("GAME OVER", 40);
+        DrawText("GAME OVER", (GetScreenWidth() - text_width) / 2, (GetScreenHeight() - 40) / 2, 40, BLACK);
+        text_width = MeasureText("press SPACE to restart", 20);
+        DrawText("press SPACE to restart", (GetScreenWidth() - text_width) / 2, (GetScreenHeight() - 40), 20, BLACK);
+    }
 }
 
 int main(void) {
     InitWindow(800, 450, "test");
     SetTargetFPS(60);
 
-
-    player *bird = malloc(sizeof(player));
-    bird->texture = LoadTexture("assets/sprites/bird.png");
-    bird->source_rec = (Rectangle) {0, 0, bird->texture.width, bird->texture.height};
-    bird->destination_rec = (Rectangle) {200,225, bird->texture.width/10.0f, bird->texture.height/10.0f};
-    bird->origin = (Vector2) {bird->texture.width/20, bird->texture.height/20};
-    bird->rotation = 0.0f;
-    bird->v_speed = 0.0f;
-    bird->fall_acc = 1200;
-    bird->max_fall_speed = 400;
-    bird->jump_acc = -400;
-
+    GameInstance *game = game_create();
+    if (game == NULL) {
+        CloseWindow();
+        return 1;
+    }
 
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
-        update(dt, bird);
+        update(dt, game);
         BeginDrawing();
-        ClearBackground(RAYWHITE);
-        DrawTexturePro(bird->texture, bird->source_rec, bird->destination_rec, bird->origin, bird->rotation, WHITE);
+        game_draw(game);
         EndDrawing();
     }
-    free(bird);
+    free(game->pipes);
+    free(game);
+
     return 0;
 }
