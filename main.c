@@ -7,6 +7,7 @@
 #define PIPE_SPACING 300
 #define PIPE_SPEED 250
 #define PIPE_WIDTH 100
+#define PIPE_MIN_GAP 50
 
 float safe_asin(float x) {
     if (x > 1.0f) {
@@ -47,6 +48,8 @@ typedef struct {
     GameState game_state;
     Pipes *pipes;
     float curr_pipe_gap_size;
+    int curr_score;
+    int best_score;
 }GameInstance;
 
 bool spawn_pipes(GameInstance *game) {
@@ -80,6 +83,9 @@ GameInstance *game_create() {
     bird->v_speed = bird->jump_acc;
 
     game->curr_pipe_gap_size = 200;
+    game->curr_score = 0;
+    game->best_score = 0;
+
     if (spawn_pipes(game) == false) {
         UnloadTexture(game->bird.texture);
         free(game);
@@ -95,6 +101,7 @@ bool game_reset(GameInstance *game) {
     player->v_speed = player->jump_acc;
 
     game->curr_pipe_gap_size = 200;
+    game->curr_score = 0;
 
     free(game->pipes);
     if (spawn_pipes(game) == false) return false;
@@ -120,7 +127,26 @@ bool update(float dt, GameInstance *game) {
         }
     }
 
+    if (game->game_state == PAUSED) {
+        if (IsKeyPressed(KEY_ESCAPE))
+        {
+            game->game_state = ACTIVE;
+            return true;
+        }
+
+        if (IsKeyPressed(KEY_Q))
+        {
+            return false;
+        }
+    }
+
     if (game->game_state == ACTIVE) {
+
+        if (IsKeyPressed(KEY_ESCAPE))
+        {
+            game->game_state = PAUSED;
+            return true;
+        }
 
         if (IsKeyPressed(KEY_SPACE))
         {
@@ -130,7 +156,7 @@ bool update(float dt, GameInstance *game) {
         Rectangle player_hitbox = player->destination_rec;
         player_hitbox.x -= player->origin.x;
         player_hitbox.y -= player->origin.y;
-        float pad_x = 15;
+        float pad_x = 10;
         float pad_y = 5;
         player_hitbox.x += pad_x;
         player_hitbox.y += pad_y;
@@ -146,8 +172,17 @@ bool update(float dt, GameInstance *game) {
                 if (CheckCollisionRecs(player_hitbox, upper_pipe_hitbox) || CheckCollisionRecs(player_hitbox, lower_pipe_hitbox)) {
                     game->game_state = GAME_OVER;
                 }
+
+                if (game ->pipes[i].scored == 0 && game->pipes[i].x + PIPE_WIDTH < player_hitbox.x) {
+                    game->pipes[i].scored = 1;
+                    game->curr_score++;
+                    if (game->curr_pipe_gap_size > PIPE_MIN_GAP && game->curr_score % 5 == 0) {
+                        game->curr_pipe_gap_size -= 10;
+                    }
+                }
             } else {
                 game->pipes[i].x += 4 * PIPE_SPACING;
+                game->pipes[i].scored = 0;
                 game->pipes[i].gap_size = game->curr_pipe_gap_size;
                 game->pipes[i].gap_center_y = GetRandomValue(game->pipes[i].gap_size/2 + 20,GetScreenHeight() - game->pipes[i].gap_size/2 - 20);
             }
@@ -159,7 +194,7 @@ bool update(float dt, GameInstance *game) {
 
     }
 
-    if (player_top < GetScreenHeight()) {
+    if (game->game_state != PAUSED && player_top < GetScreenHeight()) {
         player->destination_rec.y += player->v_speed * dt;
 
         player->rotation = safe_asin(player->v_speed/player->max_fall_speed * 0.8) * RAD2DEG;
@@ -184,6 +219,8 @@ void game_draw(GameInstance *game) {
         }
     }
 
+    DrawText(TextFormat("Score: %d", game->curr_score), 10, 10, 30, BLACK);
+
     DrawTexturePro(player->texture, player->source_rec, player->destination_rec, player->origin, player->rotation, WHITE);
 
     if (game->game_state == GAME_OVER) {
@@ -192,10 +229,27 @@ void game_draw(GameInstance *game) {
         text_width = MeasureText("press SPACE to restart", 20);
         DrawText("press SPACE to restart", (GetScreenWidth() - text_width) / 2, (GetScreenHeight() - 40), 20, BLACK);
     }
+
+    if (game->game_state == PAUSED) {
+        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.5f));
+
+        int text_width = MeasureText("PAUSED", 40);
+        DrawText("PAUSED", (GetScreenWidth() - text_width) / 2, (GetScreenHeight() - 40), 40, WHITE);
+
+        text_width = MeasureText(TextFormat("Best score: %d", game->curr_score), 40);
+        DrawText(TextFormat("Best score: %d", game->best_score), (GetScreenWidth() - text_width) / 2, 20, 40, WHITE);
+
+        text_width = MeasureText("Resume - Esc", 30);
+        DrawText("Resume - Esc", (GetScreenWidth() - text_width) / 2, (GetScreenHeight()*0.4), 30, LIME);
+
+        text_width = MeasureText("Quit - Q", 30);
+        DrawText("Quit - Q", (GetScreenWidth() - text_width) / 2, (GetScreenHeight()*0.5), 30, MAROON);
+    }
 }
 
 int main(void) {
     InitWindow(800, 450, "test");
+    SetExitKey(KEY_NULL);
     SetTargetFPS(60);
 
     GameInstance *game = game_create();
