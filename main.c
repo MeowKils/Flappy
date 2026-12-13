@@ -51,6 +51,8 @@ typedef struct {
     float curr_pipe_gap_size;
     int curr_score;
     int best_score;
+    Sound flap_sound;
+    Sound hit_sound;
 }GameInstance;
 
 bool spawn_pipes(GameInstance *game) {
@@ -103,6 +105,9 @@ GameInstance *game_create() {
     game->curr_score = 0;
     game->best_score = get_best_score();
 
+    game->flap_sound = LoadSound("resources/flap.wav");
+    game->hit_sound = LoadSound("resources/hit.wav");
+
     if (spawn_pipes(game) == false) {
         UnloadTexture(game->bird.texture);
         free(game);
@@ -126,62 +131,49 @@ bool game_reset(GameInstance *game) {
     return true;
 }
 
-bool update(float dt, GameInstance *game) {
+void game_destroy(GameInstance *game) {
+    UnloadTexture(game->bird.texture);
+    UnloadSound(game->flap_sound);
+    UnloadSound(game->hit_sound);
+    free(game->pipes);
+    free(game);
+}
+
+bool handle_input(GameInstance *game) {
+    Player *player = &game->bird;
+
+    switch (game->game_state) {
+        case READY:
+            if (IsKeyPressed(KEY_SPACE)) {
+                game->game_state = ACTIVE;
+                player->v_speed = player->jump_acc;
+            }
+            break;
+        case ACTIVE:
+            if (IsKeyPressed(KEY_ESCAPE)) game->game_state = PAUSED;
+            else if (IsKeyPressed(KEY_SPACE)) {
+                player->v_speed = player->jump_acc;
+                PlaySound(game->flap_sound);
+            }
+            break;
+        case PAUSED:
+            if (IsKeyPressed(KEY_ESCAPE)) game->game_state = ACTIVE;
+            else if (IsKeyPressed(KEY_Q)) return false;
+            break;
+        case GAME_OVER:
+            if (IsKeyPressed(KEY_SPACE)) return game_reset(game);
+            break;
+    }
+    return true;
+}
+
+void update(float dt, GameInstance *game) {
     Player *player = &game->bird;
 
     float player_top = player->destination_rec.y - player->origin.y;
     float player_bottom = player->destination_rec.y + player->origin.y;
 
-
-
-    if (game->game_state == GAME_OVER) {
-        if (IsKeyPressed(KEY_SPACE))
-        {
-            if (game_reset(game) == false) {
-                return false;
-            }
-            return true;
-        }
-    }
-
-    if (game->game_state == PAUSED) {
-        if (IsKeyPressed(KEY_ESCAPE))
-        {
-            game->game_state = ACTIVE;
-            return true;
-        }
-
-        if (IsKeyPressed(KEY_Q))
-        {
-            if (game->curr_score > game->best_score) {
-                game->best_score = game->curr_score;
-                save_best_score(game->best_score);
-            }
-            return false;
-        }
-    }
-
-    if (game->game_state == READY) {
-        if (IsKeyPressed(KEY_SPACE))
-        {
-            game->game_state = ACTIVE;
-            player->v_speed = player->jump_acc;
-            return true;
-        }
-    }
-
     if (game->game_state == ACTIVE) {
-
-        if (IsKeyPressed(KEY_ESCAPE))
-        {
-            game->game_state = PAUSED;
-            return true;
-        }
-
-        if (IsKeyPressed(KEY_SPACE))
-        {
-            player->v_speed = player->jump_acc;
-        }
 
         Rectangle player_hitbox = player->destination_rec;
         player_hitbox.x -= player->origin.x;
@@ -201,6 +193,8 @@ bool update(float dt, GameInstance *game) {
                 Rectangle lower_pipe_hitbox = (Rectangle){game->pipes[i].x, game->pipes[i].gap_center_y + game->pipes[i].gap_size/2, PIPE_WIDTH, GetScreenHeight()};
                 if (CheckCollisionRecs(player_hitbox, upper_pipe_hitbox) || CheckCollisionRecs(player_hitbox, lower_pipe_hitbox)) {
                     game->game_state = GAME_OVER;
+                    player->v_speed = player->jump_acc;
+                    PlaySound(game->hit_sound);
                 }
 
                 if (game ->pipes[i].scored == 0 && game->pipes[i].x + PIPE_WIDTH < player_hitbox.x) {
@@ -220,6 +214,7 @@ bool update(float dt, GameInstance *game) {
 
         if (player_top < 0 || player_bottom > GetScreenHeight()) {
             game->game_state = GAME_OVER;
+            PlaySound(game->hit_sound);
         }
 
         if (game->game_state == GAME_OVER && game->curr_score > game->best_score) {
@@ -239,7 +234,6 @@ bool update(float dt, GameInstance *game) {
         }
     }
 
-    return true;
 }
 
 void game_draw(GameInstance *game) {
@@ -294,6 +288,8 @@ int main(void) {
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
 
+    InitAudioDevice();
+
     GameInstance *game = game_create();
     if (game == NULL) {
         CloseWindow();
@@ -302,9 +298,10 @@ int main(void) {
 
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
-        if (update(dt, game) == false) {
+        if (handle_input(game) == false) {
             break;
         }
+        update(dt, game);
         BeginDrawing();
         game_draw(game);
         EndDrawing();
@@ -315,9 +312,8 @@ int main(void) {
     }
     save_best_score(game->best_score);
 
-    UnloadTexture(game->bird.texture);
-    free(game->pipes);
-    free(game);
+    game_destroy(game);
+    CloseAudioDevice();
     CloseWindow();
     return 0;
 }
