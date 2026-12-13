@@ -2,6 +2,7 @@
 #include  <stdlib.h>
 #include "raylib.h"
 #include <math.h>
+#include <stdbool.h>
 
 #define PIPE_SPACING 300
 #define PIPE_SPEED 250
@@ -48,8 +49,9 @@ typedef struct {
     float curr_pipe_gap_size;
 }GameInstance;
 
-void spawn_pipes(GameInstance *game) {
-    game->pipes = malloc(4*sizeof(*game->pipes));
+bool spawn_pipes(GameInstance *game) {
+    game->pipes = calloc(4, sizeof(*game->pipes));
+    if (game->pipes == NULL) return false;
     Pipes *pipes = game->pipes;
 
     for (int i = 0; i < 4; i++) {
@@ -58,10 +60,11 @@ void spawn_pipes(GameInstance *game) {
         pipes[i].gap_size = game->curr_pipe_gap_size;
         pipes[i].gap_center_y = GetRandomValue(pipes[i].gap_size/2 + 20,GetScreenHeight() - pipes[i].gap_size/2 - 20);
     }
+    return true;
 }
 
 GameInstance *game_create() {
-    GameInstance *game = malloc(sizeof *game);
+    GameInstance *game = calloc(1, sizeof *game);
     if (game == NULL) return NULL;
     game->game_state = ACTIVE;
 
@@ -77,11 +80,15 @@ GameInstance *game_create() {
     bird->v_speed = bird->jump_acc;
 
     game->curr_pipe_gap_size = 200;
-    spawn_pipes(game);
+    if (spawn_pipes(game) == false) {
+        UnloadTexture(game->bird.texture);
+        free(game);
+        return NULL;
+    }
     return game;
 }
 
-void game_reset(GameInstance *game) {
+bool game_reset(GameInstance *game) {
     Player *player = &game->bird;
 
     player->destination_rec = (Rectangle) {200,225, player->texture.width/10.0f, player->texture.height/10.0f};
@@ -90,11 +97,12 @@ void game_reset(GameInstance *game) {
     game->curr_pipe_gap_size = 200;
 
     free(game->pipes);
-    spawn_pipes(game);
+    if (spawn_pipes(game) == false) return false;
     game->game_state = ACTIVE;
+    return true;
 }
 
-void update(float dt, GameInstance *game) {
+bool update(float dt, GameInstance *game) {
     Player *player = &game->bird;
 
     float player_top = player->destination_rec.y - player->origin.y;
@@ -105,8 +113,10 @@ void update(float dt, GameInstance *game) {
     if (game->game_state == GAME_OVER) {
         if (IsKeyPressed(KEY_SPACE))
         {
-            game_reset(game);
-            return;
+            if (game_reset(game) == false) {
+                return false;
+            }
+            return true;
         }
     }
 
@@ -159,6 +169,8 @@ void update(float dt, GameInstance *game) {
             player->v_speed = player->max_fall_speed;
         }
     }
+
+    return true;
 }
 
 void game_draw(GameInstance *game) {
@@ -194,13 +206,17 @@ int main(void) {
 
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
-        update(dt, game);
+        if (update(dt, game) == false) {
+            break;
+        }
         BeginDrawing();
         game_draw(game);
         EndDrawing();
     }
+
+    UnloadTexture(game->bird.texture);
     free(game->pipes);
     free(game);
-
+    CloseWindow();
     return 0;
 }
