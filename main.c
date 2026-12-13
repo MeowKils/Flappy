@@ -7,7 +7,7 @@
 #define PIPE_SPACING 300
 #define PIPE_SPEED 250
 #define PIPE_WIDTH 100
-#define PIPE_MIN_GAP 67
+#define PIPE_MIN_GAP 70
 
 float safe_asin(float x) {
     if (x > 1.0f) {
