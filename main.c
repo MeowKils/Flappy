@@ -7,7 +7,7 @@
 #define PIPE_SPACING 300
 #define PIPE_SPEED 250
 #define PIPE_WIDTH 100
-#define PIPE_MIN_GAP 50
+#define PIPE_MIN_GAP 67
 
 float safe_asin(float x) {
     if (x > 1.0f) {
@@ -38,6 +38,7 @@ typedef struct {
 }Pipes;
 
 typedef enum {
+    READY,
     ACTIVE,
     GAME_OVER,
     PAUSED
@@ -66,10 +67,26 @@ bool spawn_pipes(GameInstance *game) {
     return true;
 }
 
+int get_best_score() {
+    FILE *save = fopen("save.txt", "r");
+    if (save == NULL) return 0;
+    int score;
+    if (fscanf(save, "%d", &score) != 1 || score < 0) score = 0;
+    fclose(save);
+    return score;
+}
+
+void save_best_score(int best_score) {
+    FILE *save = fopen("save.txt", "w");
+    if (save == NULL) return;
+    fprintf(save, "%d", best_score);
+    fclose(save);
+}
+
 GameInstance *game_create() {
     GameInstance *game = calloc(1, sizeof *game);
     if (game == NULL) return NULL;
-    game->game_state = ACTIVE;
+    game->game_state = READY;
 
     Player *bird = &game->bird;
     bird->texture = LoadTexture("assets/sprites/bird.png");
@@ -84,7 +101,7 @@ GameInstance *game_create() {
 
     game->curr_pipe_gap_size = 200;
     game->curr_score = 0;
-    game->best_score = 0;
+    game->best_score = get_best_score();
 
     if (spawn_pipes(game) == false) {
         UnloadTexture(game->bird.texture);
@@ -136,7 +153,20 @@ bool update(float dt, GameInstance *game) {
 
         if (IsKeyPressed(KEY_Q))
         {
+            if (game->curr_score > game->best_score) {
+                game->best_score = game->curr_score;
+                save_best_score(game->best_score);
+            }
             return false;
+        }
+    }
+
+    if (game->game_state == READY) {
+        if (IsKeyPressed(KEY_SPACE))
+        {
+            game->game_state = ACTIVE;
+            player->v_speed = player->jump_acc;
+            return true;
         }
     }
 
@@ -192,9 +222,13 @@ bool update(float dt, GameInstance *game) {
             game->game_state = GAME_OVER;
         }
 
+        if (game->game_state == GAME_OVER && game->curr_score > game->best_score) {
+            game->best_score = game->curr_score;
+            save_best_score(game->best_score);
+        }
     }
 
-    if (game->game_state != PAUSED && player_top < GetScreenHeight()) {
+    if (game->game_state != PAUSED && game->game_state != READY && player_top < GetScreenHeight()) {
         player->destination_rec.y += player->v_speed * dt;
 
         player->rotation = safe_asin(player->v_speed/player->max_fall_speed * 0.8) * RAD2DEG;
@@ -230,13 +264,21 @@ void game_draw(GameInstance *game) {
         DrawText("press SPACE to restart", (GetScreenWidth() - text_width) / 2, (GetScreenHeight() - 40), 20, BLACK);
     }
 
+    if (game->game_state == READY) {
+        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.5f));
+        int text_width = MeasureText("Flappy", 40);
+        DrawText("Flappy", (GetScreenWidth() - text_width) / 2, (GetScreenHeight() - 40) / 2, 40, GOLD);
+        text_width = MeasureText("press SPACE to start", 20);
+        DrawText("press SPACE to start", (GetScreenWidth() - text_width) / 2, (GetScreenHeight() - 40), 20, WHITE);
+    }
+
     if (game->game_state == PAUSED) {
         DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(BLACK, 0.5f));
 
         int text_width = MeasureText("PAUSED", 40);
         DrawText("PAUSED", (GetScreenWidth() - text_width) / 2, (GetScreenHeight() - 40), 40, WHITE);
 
-        text_width = MeasureText(TextFormat("Best score: %d", game->curr_score), 40);
+        text_width = MeasureText(TextFormat("Best score: %d", game->best_score), 40);
         DrawText(TextFormat("Best score: %d", game->best_score), (GetScreenWidth() - text_width) / 2, 20, 40, WHITE);
 
         text_width = MeasureText("Resume - Esc", 30);
@@ -267,6 +309,11 @@ int main(void) {
         game_draw(game);
         EndDrawing();
     }
+
+    if (game->curr_score > game->best_score) {
+        game->best_score = game->curr_score;
+    }
+    save_best_score(game->best_score);
 
     UnloadTexture(game->bird.texture);
     free(game->pipes);
